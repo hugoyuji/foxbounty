@@ -355,7 +355,15 @@ function updateHud() {
 }
 
 function renderFoods() {
-  foodGrid.innerHTML = foods.map((food) => {
+  for (const food of foods) {
+    let card = foodGrid.querySelector(`[data-food="${food.id}"]`);
+    if (!card) {
+      card = document.createElement('article');
+      card.dataset.food = food.id;
+      card.innerHTML = `<img class="food-image" loading="lazy"><div class="food-info"><div class="food-title-line"><h3 class="food-name"></h3><span class="unit-count"></span></div><p class="food-description"></p><strong class="food-rate"></strong><span class="evolution-progress"></span><span class="speed-bonus"></span><span class="food-event-note"></span></div><button class="purchase-button" type="button" data-buy-food="${food.id}"><span></span><small></small></button><div class="production-progress" aria-label="Progresso do próximo pagamento"><span></span></div>`;
+      foodGrid.append(card);
+    }
+
     const name = food.evolved ? food.evolvedName : food.name;
     const image = food.evolved ? food.evolvedImage : food.image;
     const quantity = selectedFoodQuantity(food);
@@ -363,33 +371,42 @@ function renderFoods() {
     const rate = foodIncome(food);
     const unitRate = food.income * (food.evolved ? 4 : 1) * pacingScale;
     const rateText = food.units === 0 ? `R$ ${rateFormat.format(unitRate)}/s por unidade` : `R$ ${rateFormat.format(rate)}/s total`;
-    const progress = food.evolveAt ? `<span class="evolution-progress">${Math.min(food.units, food.evolveAt)}/${food.evolveAt} até ${food.evolvedName}</span>` : '<span class="evolution-progress">Produção premium</span>';
     const speedLevel = Math.floor(food.units / 50);
-    const speedNote = speedLevel > 0 ? `<span class="speed-bonus">Ritmo +${speedLevel * 5}% · a cada 50 unidades</span>` : '';
     const foodEvent = activeFoodEvents[food.id];
     const progressEffect = foodEvent
       ? foodEvent.good ? 'is-buffed' : 'is-debuffed'
       : (food.id === 'bacon' && state.baconBonusRemaining > 0)
-      ? 'is-buffed'
-      : (food.id === 'egg' && state.eggDebuffRemaining > 0)
-        ? 'is-debuffed' : '';
-    const evolutionNote = foodEvent ? `<span class="${foodEvent.good ? 'speed-bonus' : 'debuff-tag'}">${foodEvent.name.toLocaleUpperCase('pt-BR')} · ${foodEvent.good ? '+50%' : '−50%'}</span>` : '';
-    const description = food.evolved ? `${food.evolvedName} • 2 vendas/s` : food.id === 'golden-fish' ? 'Raríssimo · investimento alto' : `Evolui para ${food.evolvedName} ao chegar a ${food.evolveAt} unidades`;
+        ? 'is-buffed'
+        : (food.id === 'egg' && state.eggDebuffRemaining > 0) ? 'is-debuffed' : '';
+    const description = food.evolved ? `${food.evolvedName} · 2 vendas/s` : food.id === 'golden-fish' ? 'Raríssimo · investimento alto' : `Evolui para ${food.evolvedName} ao chegar a ${food.evolveAt} unidades`;
+    const imageElement = card.querySelector('.food-image');
+    if (imageElement.getAttribute('src') !== image) imageElement.setAttribute('src', image);
+    imageElement.alt = name;
+    card.className = `food-card ${food.units ? 'is-owned' : 'is-unowned'} ${food.evolved ? 'is-evolved' : ''}`;
+    card.querySelector('.food-name').textContent = name;
+    card.querySelector('.unit-count').textContent = `×${moneyFormat.format(food.units)}`;
+    card.querySelector('.food-description').textContent = description;
+    card.querySelector('.food-rate').textContent = rateText;
+    const evolutionNote = card.querySelector('.evolution-progress');
+    evolutionNote.textContent = food.evolveAt ? `${Math.min(food.units, food.evolveAt)}/${food.evolveAt} até ${food.evolvedName}` : 'Produção premium';
+    const speedNote = card.querySelector('.speed-bonus');
+    speedNote.textContent = speedLevel > 0 ? `Ritmo +${speedLevel * 5}% · a cada 50 unidades` : '';
+    speedNote.style.display = speedLevel > 0 ? 'block' : 'none';
+    const eventNote = card.querySelector('.food-event-note');
+    eventNote.className = `food-event-note ${foodEvent ? foodEvent.good ? 'speed-bonus' : 'debuff-tag' : ''}`;
+    eventNote.textContent = foodEvent ? `${foodEvent.name.toLocaleUpperCase('pt-BR')} · ${foodEvent.good ? '+50%' : '−50%'}` : '';
+    eventNote.style.display = foodEvent ? 'block' : 'none';
     const action = quantity > 0 ? `Comprar ×${quantity}` : `Comprar ×${state.purchaseMode === 'max' ? 'MÁX' : state.purchaseMode}`;
-    return `<article class="food-card ${food.units ? 'is-owned' : 'is-unowned'} ${food.evolved ? 'is-evolved' : ''}" data-food="${food.id}">
-      <img class="food-image" src="${image}" alt="${name}" loading="lazy">
-      <div class="food-info">
-        <div class="food-title-line"><h3 class="food-name">${name}</h3><span class="unit-count">×${moneyFormat.format(food.units)}</span></div>
-        <p class="food-description">${description}</p>
-        <strong class="food-rate">${rateText}</strong>
-        ${progress}${speedNote}${evolutionNote}
-      </div>
-      <button class="purchase-button" type="button" data-buy-food="${food.id}" ${quantity < 1 || state.balance < totalCost ? 'disabled' : ''}>
-        <span>${action}</span><small>${quantity > 0 ? `R$ ${moneyFormat.format(totalCost)}` : 'Saldo insuficiente'}</small>
-      </button>
-      <div class="production-progress ${food.units ? 'is-active' : ''} ${progressEffect}" aria-label="Progresso do próximo pagamento"><span style="--cycle:${cycleDuration(food)}ms;--progress-delay:-${Math.floor(food.elapsed / foodSpeedMultiplier(food))}ms"></span></div>
-    </article>`;
-  }).join('');
+    const button = card.querySelector('.purchase-button');
+    button.querySelector('span').textContent = action;
+    button.querySelector('small').textContent = quantity > 0 ? `R$ ${moneyFormat.format(totalCost)}` : 'Saldo insuficiente';
+    button.disabled = quantity < 1 || state.balance < totalCost;
+    const progress = card.querySelector('.production-progress');
+    progress.className = `production-progress ${food.units ? 'is-active' : ''} ${progressEffect}`;
+    const progressFill = progress.firstElementChild;
+    progressFill.style.setProperty('--cycle', `${cycleDuration(food)}ms`);
+    progressFill.style.setProperty('--progress-delay', `-${Math.floor(food.elapsed / foodSpeedMultiplier(food))}ms`);
+  }
 }
 
 function updatePurchaseButtons() {

@@ -247,6 +247,10 @@ body::before { background-image: linear-gradient(180deg, #1c120fb0 0%, #1c120f80
 .blockchain-dialogue-text { position: absolute; right: 0; bottom: 0; box-sizing: border-box; width: 100%; height: 180px; overflow-y: auto; scrollbar-width: none; -ms-overflow-style: none; padding: 24px 28px 24px 24%; border: 3px solid #482a1e; border-radius: 0; background: #f5e5c4; box-shadow: inset 0 0 0 1px #c69d63, 4px 5px 0 #261712; color: #40291e; text-align: left; font: 600 13px/1.6 'DM Sans',sans-serif; white-space: pre-line; cursor: pointer; pointer-events: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 .blockchain-dialogue-text::-webkit-scrollbar { display: none; }
 .blockchain-dialogue-text:hover { background: #ffeecb; }
+.blockchain-dialogue-text { appearance: none; outline: none; -webkit-tap-highlight-color: transparent; }
+.blockchain-dialogue-text:focus, .blockchain-dialogue-text:focus-visible, .investment-choice:focus, .investment-choice:focus-visible { outline: none; }
+.investment-choice { -webkit-tap-highlight-color: transparent; }
+.investment-choice:focus-visible { outline: 3px solid #e8bc62; outline-offset: 3px; }
 @keyframes porco-rise { from { transform: translate(-50%,25px); opacity: 0; } to { transform: translate(-50%,0); opacity: 1; } }
 @media (max-width: 650px) {
   .tutorial-card { padding: 15px; }
@@ -426,7 +430,7 @@ body::before { background-image: linear-gradient(180deg, #1c120fb0 0%, #1c120f80
 .investment-choice:hover { transform: translateY(-2px); border-color: #e4b86d; background: #4a3023; }
 .investment-choice.is-selected { border-color: #e8bc62; background: #543923; box-shadow: inset 0 0 0 2px #9f6a38, 0 0 0 2px #e8bc6244, 3px 3px 0 #21140f; }
 .investment-choice.patao-choice.is-selected { border-color: #dc7150; background: #542c25; box-shadow: inset 0 0 0 2px #9c4936, 0 0 0 2px #dc715044, 3px 3px 0 #21140f; }
-.investment-choice img { flex: 0 0 auto; width: 62px; height: 62px; border: 3px solid #69442d; background: #6a9cc4; object-fit: cover; image-rendering: pixelated; }
+.investment-choice img { flex: 0 0 auto; width: 62px; height: 62px; border: 3px solid #69442d; background: transparent; object-fit: cover; image-rendering: pixelated; }
 .investment-choice span { display: grid; gap: 5px; min-width: 0; }
 .investment-choice strong { color: #fff0d2; font: 700 11px 'Silkscreen','Courier New',monospace; }
 .investment-choice small { color: #d6b996; font-size: 10px; }
