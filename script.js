@@ -94,6 +94,68 @@ let investmentProductGuideStage = 'idle';
 let focusedInvestmentProduct = null;
 let investmentSettlementRefresh = 0;
 let pendingShareSales = [];
+const saveKey = 'quinta-game-save-v1';
+
+function saveGame() {
+  try {
+    localStorage.setItem(saveKey, JSON.stringify({
+      savedAt: Date.now(),
+      state,
+      foods: foods.map(({ id, units, evolved, elapsed }) => ({ id, units, evolved, elapsed })),
+      pendingShareSales,
+      shareElapsed,
+    }));
+  } catch {}
+}
+
+function loadGame() {
+  let save;
+  try { save = JSON.parse(localStorage.getItem(saveKey) || 'null'); } catch { return; }
+  if (!save || typeof save !== 'object') return;
+
+  for (const [key, value] of Object.entries(save.state || {})) {
+    if (key in state && typeof value === typeof state[key]) state[key] = value;
+  }
+  for (const savedFood of save.foods || []) {
+    const food = foods.find((item) => item.id === savedFood.id);
+    if (!food) continue;
+    food.units = Math.max(0, Number(savedFood.units) || 0);
+    food.evolved = Boolean(savedFood.evolved);
+    food.elapsed = Math.max(0, Number(savedFood.elapsed) || 0);
+  }
+  pendingShareSales = Array.isArray(save.pendingShareSales) ? save.pendingShareSales.filter((sale) => Number.isFinite(sale.amount) && Number.isFinite(sale.dueAt)) : [];
+  shareElapsed = Math.max(0, Number(save.shareElapsed) || 0);
+
+  const now = Date.now();
+  const offlineSeconds = Math.max(0, (now - Number(save.savedAt || now)) / 1000);
+  if (!offlineSeconds) return;
+
+  const offlineFoodIncome = foods.reduce((sum, food) => {
+    if (!food.units) return sum;
+    const baseRate = food.units * food.income * (food.evolved ? 4 : 1)
+      * foodSpeedMultiplier(food) * pacingScale * resetMultiplier();
+    const bonusKey = food.id === 'bacon' ? 'baconBonusRemaining' : food.id === 'egg' ? 'eggBonusRemaining' : null;
+    const debuffKey = food.id === 'bacon' ? 'baconDebuffRemaining' : food.id === 'egg' ? 'eggDebuffRemaining' : null;
+    const bonusSeconds = bonusKey ? Math.min(offlineSeconds, state[bonusKey] / 1000) : 0;
+    const debuffSeconds = debuffKey ? Math.min(offlineSeconds, state[debuffKey] / 1000) : 0;
+    return sum + baseRate * (offlineSeconds + bonusSeconds - debuffSeconds * 0.5);
+  }, 0);
+  state.balance += offlineFoodIncome;
+  state.balance += state.pigTokens * tokenIncome * pacingScale * resetMultiplier() * offlineSeconds;
+  state.balance += state.duckTokens * duckTokenPromisedIncome * pataoYieldMultiplier() * pacingScale * resetMultiplier() * offlineSeconds;
+  state.balance += resetIncome() * offlineSeconds;
+  state.investmentWalletBalance += (state.pigShares * shareIncome + state.duckShares * duckSharePromisedIncome * pataoYieldMultiplier())
+    * pacingScale * resetMultiplier() * offlineSeconds;
+  for (let i = pendingShareSales.length - 1; i >= 0; i -= 1) {
+    if (pendingShareSales[i].dueAt > now) continue;
+    state.balance += pendingShareSales[i].amount;
+    addLog('Venda de cotas liquidada enquanto você estava fora: R$ ' + moneyFormat.format(pendingShareSales[i].amount) + ' adicionados ao saldo.');
+    pendingShareSales.splice(i, 1);
+  }
+  for (const effect of ['baconBonusRemaining', 'baconDebuffRemaining', 'eggBonusRemaining', 'eggDebuffRemaining']) {
+    state[effect] = Math.max(0, state[effect] - offlineSeconds * 1000);
+  }
+}
 let recordDialogueShown = false;
 let suppressNextInvestmentCloseDialogue = false;
 const backgroundMusic = new Audio('assets/song/background.mp3');
@@ -862,6 +924,7 @@ dialog.addEventListener('click', (event) => {
 });
 
 window.setInterval(() => {
+  saveGame();
   investmentSettlementRefresh += gameTickMs;
   if (investmentSettlementRefresh >= 250) {
     investmentSettlementRefresh = 0;
@@ -955,6 +1018,11 @@ window.setInterval(() => {
   }
 }, gameTickMs);
 
+loadGame();
+window.addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveGame();
+});
 renderAll();
 updatePurchaseMode();
 window.setTimeout(() => {
