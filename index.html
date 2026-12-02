@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#764528">
+  <title>Foxbounty</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell" aria-label="Painel do jogo Foxbounty">
+    <header class="hud">
+      <div class="avatar-frame"><img class="avatar" src="assets/profile/poor-fox.png" alt="Retrato do Raposo"></div>
+      <section class="player-info" aria-label="Informações do jogador">
+        <h1>Raposo</h1>
+        <p class="money" aria-live="polite">R$ <span id="balance">15.000</span></p>
+      </section>
+      <nav class="main-menu" aria-label="Menu do jogo">
+        <button class="menu-button" data-panel="carteira" disabled>Carteira</button>
+        <button class="menu-button" data-panel="registro" disabled>Registro</button>
+        <button class="menu-button" data-panel="investimentos">Investimentos</button>
+        <button class="menu-button" data-panel="reset">Reset</button>
+        <button class="menu-button" data-panel="configuracoes">Configurações</button>
+      </nav>
+    </header>
+    <div class="event-ticker" id="event-ticker" hidden aria-live="polite">
+      <span class="ticker-label">EVENTO</span>
+      <div class="ticker-window"><div class="ticker-track" id="event-ticker-text"></div></div>
+    </div>
+
+    <section class="production-section" aria-label="Produção de alimentos">
+      <div class="section-heading">
+        <h2>Produção</h2>
+      </div>
+      <div class="production-tools">
+        <button id="purchase-mode" class="mode-button" type="button" aria-label="Quantidade comprada por clique: 1x">1x</button>
+        <div class="income-badge"><span>RENDA AUTOMÁTICA</span><strong>R$ <b id="total-income">0</b><small>/s</small></strong></div>
+      </div>
+      <section class="inventory" id="food-grid" aria-label="Linhas de produção"></section>
+    </section>
+    <p class="hint">2026</p>
+            </main>
+
+  <div class="tutorial-layer" id="tutorial-layer" hidden>
+    <div class="tutorial-shade"></div>
+    <section class="tutorial-card" id="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <span class="tutorial-kicker">GUIA DO POMAR</span>
+      <h2 id="tutorial-title"></h2>
+      <p id="tutorial-copy"></p>
+      <button class="tutorial-action" id="tutorial-action" type="button" hidden></button>
+    </section>
+  </div>
+
+  <dialog class="porco-dialog-overlay" id="porco-dialog-overlay" aria-label="Fala do Sr. Porco">
+    <aside class="blockchain-dialogue" id="blockchain-dialogue" aria-label="Explicação do livro de registros">
+      <img src="assets/character/owl-dialogue.png" alt="Coruja">
+      <button class="blockchain-dialogue-text" id="porco-dialogue-button" type="button" aria-label="Continuar">
+        <span id="porco-dialogue-copy"></span>
+      </button>
+    </aside>
+  </dialog>
+
+  <dialog id="info-dialog" class="info-dialog">
+    <button class="close-dialog" aria-label="Fechar">&times;</button>
+    <div id="dialog-content"></div>
+  </dialog>
+  <script src="script.js"></script>
+</body>
+</html>
