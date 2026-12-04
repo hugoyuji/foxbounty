@@ -1,5 +1,6 @@
 const state = {
   balance: 0,
+  peakBalance: 0,
   richUnlocked: false,
   millionaireUnlocked: false,
   investmentsUnlocked: false,
@@ -24,6 +25,7 @@ const state = {
   eggDebuffRemaining: 0,
   log: [],
 };
+const initialState = JSON.parse(JSON.stringify(state));
 
 const foods = [
   { id: 'lemon', name: 'Limão', image: 'assets/food/lemon.gif', evolvedName: 'Suco de limão', evolvedImage: 'assets/food/juice.gif', cost: 30, income: 2, evolveAt: 10 },
@@ -48,8 +50,10 @@ const dialogContent = $('#dialog-content');
 const foodGrid = $('#food-grid');
 const tutorialLayer = $('#tutorial-layer');
 const tutorialCard = $('#tutorial-card');
-const moneyFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
-const rateFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const moneyFormat = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumSignificantDigits: 3 });
+const rateFormat = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumSignificantDigits: 3, maximumFractionDigits: 1 });
+const maxFoodUnits = 1_000_000_000_000;
+const maxBalance = 999_999_999_999_999;
 const pacingScale = 0.5;
 const gameTickMs = 20;
 const shareCost = 500;
@@ -63,6 +67,7 @@ const duckTokenPromisedIncome = duckSharePromisedIncome / 10;
 const pataoLossRate = 0.1;
 let shareElapsed = 0;
 let uiRefreshElapsed = 0;
+let autosaveElapsed = 0;
 let foodEventWaitElapsed = 0;
 const activeFoodEvents = Object.create(null);
 const foodEventOptions = {
@@ -98,6 +103,10 @@ const saveKey = 'quinta-game-save-v1';
 
 function saveGame() {
   try {
+    state.balance = Number.isFinite(state.balance) ? Math.max(0, Math.min(maxBalance, state.balance)) : 0;
+    state.resetReserve = Number.isFinite(state.resetReserve) ? Math.max(0, Math.min(maxBalance, state.resetReserve)) : 0;
+    state.peakBalance = Number.isFinite(state.peakBalance) ? Math.max(state.balance, Math.min(maxBalance, state.peakBalance)) : state.balance;
+    for (const food of foods) food.units = Math.max(0, Math.min(maxFoodUnits, Number(food.units) || 0));
     localStorage.setItem(saveKey, JSON.stringify({
       savedAt: Date.now(),
       state,
@@ -116,10 +125,14 @@ function loadGame() {
   for (const [key, value] of Object.entries(save.state || {})) {
     if (key in state && typeof value === typeof state[key]) state[key] = value;
   }
+  state.balance = Number.isFinite(state.balance) ? Math.max(0, Math.min(maxBalance, state.balance)) : 0;
+  state.resetReserve = Number.isFinite(state.resetReserve) ? Math.max(0, Math.min(maxBalance, state.resetReserve)) : 0;
+  state.peakBalance = Number.isFinite(state.peakBalance) ? Math.max(state.balance, Math.min(maxBalance, state.peakBalance)) : state.balance;
+  if (state.balance >= 500) state.investmentsUnlocked = true;
   for (const savedFood of save.foods || []) {
     const food = foods.find((item) => item.id === savedFood.id);
     if (!food) continue;
-    food.units = Math.max(0, Number(savedFood.units) || 0);
+    food.units = Math.max(0, Math.min(maxFoodUnits, Number(savedFood.units) || 0));
     food.evolved = Boolean(savedFood.evolved);
     food.elapsed = Math.max(0, Number(savedFood.elapsed) || 0);
   }
@@ -133,7 +146,7 @@ function loadGame() {
   const offlineFoodIncome = foods.reduce((sum, food) => {
     if (!food.units) return sum;
     const baseRate = food.units * food.income * (food.evolved ? 4 : 1)
-      * foodSpeedMultiplier(food) * pacingScale * resetMultiplier();
+      * foodSpeedMultiplier(food) * pacingScale * incomeMultiplier();
     const bonusKey = food.id === 'bacon' ? 'baconBonusRemaining' : food.id === 'egg' ? 'eggBonusRemaining' : null;
     const debuffKey = food.id === 'bacon' ? 'baconDebuffRemaining' : food.id === 'egg' ? 'eggDebuffRemaining' : null;
     const bonusSeconds = bonusKey ? Math.min(offlineSeconds, state[bonusKey] / 1000) : 0;
@@ -141,11 +154,11 @@ function loadGame() {
     return sum + baseRate * (offlineSeconds + bonusSeconds - debuffSeconds * 0.5);
   }, 0);
   state.balance += offlineFoodIncome;
-  state.balance += state.pigTokens * tokenIncome * pacingScale * resetMultiplier() * offlineSeconds;
-  state.balance += state.duckTokens * duckTokenPromisedIncome * pataoYieldMultiplier() * pacingScale * resetMultiplier() * offlineSeconds;
+  state.balance += state.pigTokens * tokenIncome * pacingScale * incomeMultiplier() * offlineSeconds;
+  state.balance += state.duckTokens * duckTokenPromisedIncome * pataoYieldMultiplier() * pacingScale * incomeMultiplier() * offlineSeconds;
   state.balance += resetIncome() * offlineSeconds;
   state.investmentWalletBalance += (state.pigShares * shareIncome + state.duckShares * duckSharePromisedIncome * pataoYieldMultiplier())
-    * pacingScale * resetMultiplier() * offlineSeconds;
+    * pacingScale * incomeMultiplier() * offlineSeconds;
   for (let i = pendingShareSales.length - 1; i >= 0; i -= 1) {
     if (pendingShareSales[i].dueAt > now) continue;
     state.balance += pendingShareSales[i].amount;
@@ -155,6 +168,8 @@ function loadGame() {
   for (const effect of ['baconBonusRemaining', 'baconDebuffRemaining', 'eggBonusRemaining', 'eggDebuffRemaining']) {
     state[effect] = Math.max(0, state[effect] - offlineSeconds * 1000);
   }
+  state.balance = Number.isFinite(state.balance) ? Math.max(0, Math.min(maxBalance, state.balance)) : 0;
+  state.resetReserve = Number.isFinite(state.resetReserve) ? Math.max(0, Math.min(maxBalance, state.resetReserve)) : 0;
 }
 let recordDialogueShown = false;
 let suppressNextInvestmentCloseDialogue = false;
@@ -204,11 +219,12 @@ function foodPurchaseCost(food, count) {
 }
 
 function selectedFoodQuantity(food) {
-  if (state.purchaseMode !== 'max') return state.purchaseMode;
-  if (food.id !== 'lemon') return Math.floor(state.balance / unitCost(food));
+  const remainingUnits = Math.max(0, maxFoodUnits - food.units);
+  if (state.purchaseMode !== 'max') return Math.min(state.purchaseMode, remainingUnits);
+  if (food.id !== 'lemon') return Math.min(remainingUnits, Math.floor(state.balance / unitCost(food)));
   const discountedUnits = Math.min(Math.max(0, 11 - food.units), Math.floor(state.balance));
   const remainingBalance = state.balance - discountedUnits;
-  return discountedUnits + Math.floor(remainingBalance / 30);
+  return Math.min(remainingUnits, discountedUnits + Math.floor(remainingBalance / 30));
 }
 
 function foodIncome(food) {
@@ -217,7 +233,8 @@ function foodIncome(food) {
   const investmentEffect = food.id === 'bacon'
     ? state.baconBonusRemaining > 0 ? 2 : state.baconDebuffRemaining > 0 ? 0.5 : 1
     : food.id === 'egg' ? state.eggBonusRemaining > 0 ? 2 : state.eggDebuffRemaining > 0 ? 0.5 : 1 : 1;
-  return food.units * rate * eventMultiplier * investmentEffect * foodSpeedMultiplier(food) * pacingScale * resetMultiplier();
+  const income = food.units * rate * eventMultiplier * investmentEffect * foodSpeedMultiplier(food) * pacingScale * incomeMultiplier();
+  return Number.isFinite(income) ? Math.min(maxBalance, income) : maxBalance;
 }
 
 function foodSpeedMultiplier(food) {
@@ -225,7 +242,13 @@ function foodSpeedMultiplier(food) {
 }
 
 function resetMultiplier() { return 1 + state.resetCount * 0.1; }
-function resetIncome() { return state.resetReserve * 0.0001; }
+function progressionMultiplier() {
+  if (!state.investmentsUnlocked) return 1;
+  const milestones = Math.max(0, Math.log10(Math.max(500, state.peakBalance) / 500));
+  return Math.max(0.25, 1 / (1 + milestones * 0.2));
+}
+function incomeMultiplier() { return resetMultiplier() * progressionMultiplier(); }
+function resetIncome() { return state.resetReserve * 0.0001 * progressionMultiplier(); }
 function pataoValueMultiplier() { return state.pataoRevealed ? 1 - pataoLossRate : 1; }
 function pataoYieldMultiplier() { return state.pataoRevealed ? 1 - pataoLossRate : 1; }
 
@@ -384,6 +407,7 @@ function selectedQuantity(cost) {
 function updateHud() {
   if (state.balance >= 10000) state.richUnlocked = true;
   if (state.balance >= 100000) state.millionaireUnlocked = true;
+  state.peakBalance = Math.max(state.peakBalance, state.balance);
   if (state.balance >= 500 && !state.investmentsUnlocked) {
     state.investmentsUnlocked = true;
     pendingInvestmentTutorial = true;
@@ -431,7 +455,7 @@ function renderFoods() {
     const quantity = selectedFoodQuantity(food);
     const totalCost = foodPurchaseCost(food, quantity);
     const rate = foodIncome(food);
-    const unitRate = food.income * (food.evolved ? 4 : 1) * pacingScale;
+    const unitRate = food.income * (food.evolved ? 4 : 1) * pacingScale * progressionMultiplier();
     const rateText = food.units === 0 ? `R$ ${rateFormat.format(unitRate)}/s por unidade` : `R$ ${rateFormat.format(rate)}/s total`;
     const speedLevel = Math.floor(food.units / 50);
     const foodEvent = activeFoodEvents[food.id];
@@ -529,8 +553,8 @@ function showPanel(title, body) {
 
 function openWallet() {
   const holdings = [];
-  if (state.pigShares || state.duckShares) holdings.push(`<section><h3 class="panel-subtitle">Cotas tradicionais</h3>${state.pigShares ? `<div class="wallet-investment"><strong>Fundo do Sr. Porco</strong><span>${state.pigShares} cota(s) · valor investido: R$ ${moneyFormat.format(state.pigShares * shareCost)}</span><span>Rendimento: R$ ${rateFormat.format(state.pigShares * shareIncome * pacingScale * resetMultiplier())}/s</span></div>` : ''}${state.duckShares ? `<div class="wallet-investment"><strong>Patão Bonito</strong><span>${state.duckShares} cota(s) · valor atual: R$ ${moneyFormat.format(Math.floor(state.duckShares * duckShareCost * pataoValueMultiplier()))}</span></div>` : ''}</section>`);
-  if (state.pigTokens || state.duckTokens) holdings.push(`<section><h3 class="panel-subtitle">Tokens</h3>${state.pigTokens ? `<div class="wallet-investment"><strong>Fundo do Sr. Porco</strong><span>${state.pigTokens} token(s) · rendimento direto: R$ ${rateFormat.format(state.pigTokens * tokenIncome * pacingScale * resetMultiplier())}/s</span></div>` : ''}${state.duckTokens ? `<div class="wallet-investment"><strong>Patão Bonito</strong><span>${state.duckTokens} token(s) · valor atual: R$ ${moneyFormat.format(Math.floor(state.duckTokens * duckTokenCost * pataoValueMultiplier()))}</span></div>` : ''}</section>`);
+  if (state.pigShares || state.duckShares) holdings.push(`<section><h3 class="panel-subtitle">Cotas tradicionais</h3>${state.pigShares ? `<div class="wallet-investment"><strong>Fundo do Sr. Porco</strong><span>${state.pigShares} cota(s) · valor investido: R$ ${moneyFormat.format(state.pigShares * shareCost)}</span><span>Rendimento: R$ ${rateFormat.format(state.pigShares * shareIncome * pacingScale * incomeMultiplier())}/s</span></div>` : ''}${state.duckShares ? `<div class="wallet-investment"><strong>Patão Bonito</strong><span>${state.duckShares} cota(s) · valor atual: R$ ${moneyFormat.format(Math.floor(state.duckShares * duckShareCost * pataoValueMultiplier()))}</span></div>` : ''}</section>`);
+  if (state.pigTokens || state.duckTokens) holdings.push(`<section><h3 class="panel-subtitle">Tokens</h3>${state.pigTokens ? `<div class="wallet-investment"><strong>Fundo do Sr. Porco</strong><span>${state.pigTokens} token(s) · rendimento direto: R$ ${rateFormat.format(state.pigTokens * tokenIncome * pacingScale * incomeMultiplier())}/s</span></div>` : ''}${state.duckTokens ? `<div class="wallet-investment"><strong>Patão Bonito</strong><span>${state.duckTokens} token(s) · valor atual: R$ ${moneyFormat.format(Math.floor(state.duckTokens * duckTokenCost * pataoValueMultiplier()))}</span></div>` : ''}</section>`);
   showPanel('Carteira', `<p>Saldo da conta: <strong>R$ <span id="wallet-cash">${moneyFormat.format(state.balance)}</span></strong></p><div class="wallet-investment"><strong>Rendimento pendente das cotas</strong><span>R$ <b id="wallet-pending">${moneyFormat.format(state.investmentWalletBalance)}</b></span><button class="modal-action" id="redeem-investment" type="button" ${state.investmentWalletBalance < 1 ? 'disabled' : ''}>Resgatar</button></div>${holdings.join('')}<div class="concept">Cotas: rendimentos ficam guardados até você resgatar. Tokens: rendimentos caem direto no saldo da conta.</div>`);
   dialog.dataset.panel = 'wallet';
   $('#redeem-investment').addEventListener('click', () => {
@@ -561,7 +585,7 @@ function openInvestments(selectedOffer = 'pig', openedFromMenu = false, selected
   const duckTokenQuantity = selectedQuantity(duckTokenCost);
   const duckTokenTotal = duckTokenQuantity * duckTokenCost;
   const wholeBusinessCost = 50000;
-  const duckYieldMultiplier = pataoYieldMultiplier() * pacingScale * resetMultiplier();
+  const duckYieldMultiplier = pataoYieldMultiplier() * pacingScale * incomeMultiplier();
   const quantityLabel = (value) => value || (state.purchaseMode === 'max' ? 'MÁX' : state.purchaseMode);
   const buyButton = (id, value, amount, disabled) =>
     '<button class="modal-action investment-buy" id="' + id + '" type="button" ' + (disabled ? 'disabled' : '') + '>Comprar ×' + quantityLabel(value) + ' · R$ ' + moneyFormat.format(amount) + '</button>';
@@ -576,12 +600,12 @@ function openInvestments(selectedOffer = 'pig', openedFromMenu = false, selected
     '<div class="investment-options">' +
     '<article class="investment-option share-option"><span class="investment-type">COTA DO NEGÓCIO</span>' +
     '<strong class="investment-price">R$ ' + moneyFormat.format(shareCost) + '</strong>' +
-    '<p>R$ ' + rateFormat.format(shareIncome * pacingScale * resetMultiplier()) + '/s por cota. Rendimento guardado na carteira.</p>' +
+    '<p>R$ ' + rateFormat.format(shareIncome * pacingScale * incomeMultiplier()) + '/s por cota. Rendimento guardado na carteira.</p>' +
     '<span class="investment-owned">Na carteira: ' + state.pigShares + ' cota(s)</span>' +
     buyButton('buy-pig-shares', quantity, totalCost, quantity < 1 || state.balance < totalCost) + '</article>' +
     '<article class="investment-option token-option"><span class="investment-type">TOKEN · 1/10 DE COTA</span>' +
     '<strong class="investment-price">R$ ' + moneyFormat.format(tokenCost) + '</strong>' +
-    '<p>R$ ' + rateFormat.format(tokenIncome * pacingScale * resetMultiplier()) + '/s por token. Rendimento direto na conta.</p>' +
+    '<p>R$ ' + rateFormat.format(tokenIncome * pacingScale * incomeMultiplier()) + '/s por token. Rendimento direto na conta.</p>' +
     '<span class="investment-owned">Na carteira: ' + state.pigTokens + ' token(s)</span>' +
     buyButton('buy-pig-tokens', tokenQuantity, tokenTotal, tokenQuantity < 1 || state.balance < tokenTotal) + '</article></div>' +
     '<div class="whole-business-buy"><span><strong>NEGÓCIO</strong><small>Assuma o negócio inteiro.</small></span>' + buyButton('buy-pig-business', 1, wholeBusinessCost, state.balance < wholeBusinessCost || state.pigShares > 0 || state.pigTokens > 0) + '</div>' +
@@ -745,8 +769,8 @@ function openReset() {
   const investmentValue = state.pigShares * shareCost + state.pigTokens * tokenCost
     + Math.floor((state.duckShares * duckShareCost + state.duckTokens * duckTokenCost) * pataoValueMultiplier());
   const pendingSaleValue = pendingShareSales.reduce((sum, sale) => sum + sale.amount, 0);
-  const saleValue = Math.floor(businessValue + investmentValue + state.investmentWalletBalance + pendingSaleValue);
-  const totalReserve = state.resetReserve + saleValue;
+  const saleValue = Math.min(maxBalance, Math.floor(businessValue + investmentValue + state.investmentWalletBalance + pendingSaleValue));
+  const totalReserve = Math.min(maxBalance, state.resetReserve + saleValue);
   showPanel('Reset', `<div class="wallet-investment"><strong>Legado guardado</strong><span>Capital rendendo: R$ ${moneyFormat.format(state.resetReserve)}</span><span>Renda passiva atual: R$ ${rateFormat.format(resetIncome())}/s</span><span>Multiplicador dos negócios: ×${resetMultiplier().toFixed(1)}</span><span>Resets: ${state.resetCount}</span></div><p>Ao resetar, seus negócios, cotas e tokens são convertidos em capital de legado. A fazenda recomeça do zero, mas esse capital fica guardado e rende, enquanto cada reset fortalece todos os negócios em 10%.</p><p>Venda estimada desta fazenda: <strong>R$ ${moneyFormat.format(saleValue)}</strong></p><button class="modal-action" id="confirm-reset" type="button" ${saleValue < 1 ? 'disabled' : ''}>Converter tudo e resetar</button><div class="concept">O legado rende 0,01% por segundo. Você também recebe +10% de produção por reset. Os tutoriais não voltarão após o primeiro reset.</div>`);
   $('#confirm-reset').addEventListener('click', () => {
     if (saleValue < 1) return;
@@ -778,6 +802,13 @@ function openSettings() {
   const musicPercent = Math.round(backgroundMusic.volume * 100);
   const effectsPercent = Math.round(buttonClickSound.volume * 100);
   showPanel('Configurações', `<div class="audio-setting"><label for="music-volume">Música de fundo <output id="music-volume-value">${musicPercent}%</output></label><input id="music-volume" type="range" min="0" max="100" value="${musicPercent}" aria-label="Volume da música de fundo"></div><div class="audio-setting"><label for="effects-volume">Sons dos botões <output id="effects-volume-value">${effectsPercent}%</output></label><input id="effects-volume" type="range" min="0" max="100" value="${effectsPercent}" aria-label="Volume dos sons dos botões"></div><div class="concept">Os volumes ficam salvos neste navegador.</div>`);
+  const restartButton = document.createElement('button');
+  restartButton.className = 'modal-action restart-button';
+  restartButton.id = 'restart-game';
+  restartButton.type = 'button';
+  restartButton.textContent = 'Recomeçar do zero';
+  dialogContent.append(restartButton);
+  restartButton.addEventListener('click', confirmRestart);
   $('#music-volume').addEventListener('input', (event) => {
     const volume = Number(event.currentTarget.value) / 100;
     backgroundMusic.volume = volume;
@@ -794,9 +825,44 @@ function openSettings() {
   });
 }
 
+function confirmRestart() {
+  showPanel('Recomeçar do zero?', '<p>Todo o progresso desta fazenda será apagado. Esta ação não pode ser desfeita.</p><div class="restart-actions"><button class="modal-action" id="cancel-restart" type="button">Continuar jogando</button><button class="modal-action" id="confirm-restart" type="button">Apagar progresso</button></div>');
+  dialog.dataset.panel = 'settings';
+  $('#cancel-restart').addEventListener('click', openSettings);
+  $('#confirm-restart').addEventListener('click', restartGame);
+}
+
+function restartGame() {
+  Object.assign(state, JSON.parse(JSON.stringify(initialState)));
+  foods.forEach((food) => { food.units = 0; food.evolved = false; food.elapsed = 0; });
+  foods[0].units = 1;
+  pendingShareSales = [];
+  shareElapsed = 0;
+  foodEventWaitElapsed = 0;
+  autosaveElapsed = 0;
+  investmentSettlementRefresh = 0;
+  for (const foodId of Object.keys(activeFoodEvents)) delete activeFoodEvents[foodId];
+  pendingInvestmentTutorial = false;
+  pendingEvolutionPurchase = null;
+  activeTutorial = null;
+  tutorialActionCallback = null;
+  tutorialDismissible = false;
+  pendingBlockchainDialogue = false;
+  investmentRiskDialogueShown = false;
+  investmentProductGuideStage = 'idle';
+  focusedInvestmentProduct = null;
+  tutorialLayer.hidden = true;
+  try { localStorage.removeItem(saveKey); } catch {}
+  renderAll();
+  updatePurchaseMode();
+  updatePurchaseButtons();
+  dialog.close();
+  saveGame();
+}
+
 function completeFoodPurchase(food, count, deferInvestmentTutorial = false) {
   const amount = foodPurchaseCost(food, count);
-  if (!count || amount > state.balance) return false;
+  if (!count || count > maxFoodUnits - food.units || amount > state.balance) return false;
   const wasEvolved = food.evolved;
   purchaseInProgress = true;
   state.balance -= amount;
@@ -924,7 +990,11 @@ dialog.addEventListener('click', (event) => {
 });
 
 window.setInterval(() => {
-  saveGame();
+  autosaveElapsed += gameTickMs;
+  if (autosaveElapsed >= 1000) {
+    autosaveElapsed = 0;
+    saveGame();
+  }
   investmentSettlementRefresh += gameTickMs;
   if (investmentSettlementRefresh >= 250) {
     investmentSettlementRefresh = 0;
@@ -976,36 +1046,35 @@ window.setInterval(() => {
   let earned = false;
   for (const food of foods) {
     if (food.units < 1) continue;
-    state.balance += foodIncome(food) * gameTickMs / 1000;
+    state.balance = Math.min(maxBalance, state.balance + foodIncome(food) * gameTickMs / 1000);
     earned = true;
     const speed = foodSpeedMultiplier(food);
     food.elapsed += gameTickMs * speed;
     const cycle = baseCycleDuration(food);
-    while (food.elapsed >= cycle) {
-      food.elapsed -= cycle;
-    }
+    food.elapsed %= cycle;
   }
   if (state.pigShares > 0 || state.duckShares > 0) {
     shareElapsed += gameTickMs;
     while (shareElapsed >= 1000) {
-      if (state.pigShares > 0) state.investmentWalletBalance += state.pigShares * shareIncome * pacingScale * resetMultiplier();
-      if (state.duckShares > 0) state.investmentWalletBalance += state.duckShares * duckSharePromisedIncome * pataoYieldMultiplier() * pacingScale * resetMultiplier();
+      if (state.pigShares > 0) state.investmentWalletBalance += state.pigShares * shareIncome * pacingScale * incomeMultiplier();
+      if (state.duckShares > 0) state.investmentWalletBalance += state.duckShares * duckSharePromisedIncome * pataoYieldMultiplier() * pacingScale * incomeMultiplier();
       shareElapsed -= 1000;
       earned = true;
     }
   }
   if (state.pigTokens > 0) {
-    state.balance += state.pigTokens * tokenIncome * pacingScale * resetMultiplier() / (1000 / gameTickMs);
+    state.balance += state.pigTokens * tokenIncome * pacingScale * incomeMultiplier() / (1000 / gameTickMs);
     earned = true;
   }
   if (state.duckTokens > 0) {
-    state.balance += state.duckTokens * duckTokenPromisedIncome * pataoYieldMultiplier() * pacingScale * resetMultiplier() / (1000 / gameTickMs);
+    state.balance += state.duckTokens * duckTokenPromisedIncome * pataoYieldMultiplier() * pacingScale * incomeMultiplier() / (1000 / gameTickMs);
     earned = true;
   }
   if (state.resetReserve > 0) {
     state.balance += resetIncome() / (1000 / gameTickMs);
     earned = true;
   }
+  state.balance = Number.isFinite(state.balance) ? Math.max(0, Math.min(maxBalance, state.balance)) : maxBalance;
   uiRefreshElapsed += gameTickMs;
   if (earned && uiRefreshElapsed >= 100) {
     uiRefreshElapsed = 0;
